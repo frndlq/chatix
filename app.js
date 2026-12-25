@@ -12,7 +12,7 @@ const TAX_RATES = {
     FR: { name: 'Франция', rate: 0.30 }, SA: { name: 'Саудовская Аравия', rate: 0.00 }
 };
 
-const STORAGE_KEY = 'cs2_alive_messenger_v3';
+const STORAGE_KEY = 'cs2_alive_messenger_v4';
 const GEMINI_DEFAULT_KEY = 'AQ.Ab8RN6Iz24Jv1r-JskpkE8fpcCNMQuDk5yh1zDhk3beuenPwPg';
 const GEMINI_HOST = new Array('https://generativelanguage', '.googleapis.com').join('');
 let pendingAttachment = null;
@@ -135,13 +135,13 @@ function buildMasterPrompt(contact, mode, elapsedMinutes = 0) {
         'Клуб тренера: ' + state.club.name + ' [' + state.club.tag + '] (' + taxInfo.name + ', налог ' + Math.round(taxInfo.rate * 100) + '%). Бюджет: $' + state.club.budget.toLocaleString() + '. Состав: ' + rosterList + '.',
         'Рынок CS2: тир-3 выкуп $15k-$60k (ЗП $1.5k-$4k); тир-2 $80k-$250k (ЗП $6k-$14k); тир-1 $450k-$2.5M+ (ЗП $25k-$55k).',
         'Правила: живой сленг CS2, короткие естественные фразы, строгий учет характеров, эго, тильта и памяти. Если в истории есть [СИСТЕМА: Тренер удалил сообщение...] — обязательно заметь это в диалоге (спроси зачем удалил, подколи или напрягись)!',
-        'Контакт/Чат: ' + contact.name + ' | ' + contact.roleLabel + ' | Характер: ' + contact.traits,
+        'Контакт/Чат: ' + contact.name + ' | ' + contact.roleLabel + ' | Характер: ' + contact.traits + ' | Лояльность: ' + contact.loyalty + '/100, Эго: ' + contact.ego + '/100, Тильт: ' + contact.tilt + '/100',
         'Память:\n' + memBlock,
         'История чата:\n' + histBlock
     );
 
     if (mode === 'group') {
-        base.push('РЕЖИМ ГРУППЫ: Участники: ' + (contact.members || new Array()).join(', ') + '. Сгенерируй 3-6 живых сообщений друг другу в этой группе (обсуждение новостей, пракков, трансферов или реакции на сообщение/вложение тренера). Верни JSON: ' + sGroup);
+        base.push('РЕЖИМ ГРУППЫ: Участники: ' + (contact.members || new Array()).join(', ') + '. Сгенерируй 3-6 живых сообщений друг другу в этой группе. Верни JSON: ' + sGroup);
     } else if (mode === 'catchup') {
         base.push('РЕЖИМ ОФФЛАЙН (' + elapsedMinutes + ' мин прошло): Сгенерируй 1-4 сообщения от разных людей за это время. Верни JSON: ' + sCatch);
     } else {
@@ -187,6 +187,7 @@ async function callGeminiJSON(systemPrompt, userPrompt, mediaObj = null) {
     if (statusEl) { statusEl.textContent = lastErr.slice(0, 15); statusEl.style.color = 'var(--accent-red)'; }
     return null;
 }
+
 function handleMediaSelect(ev) {
     const file = ev.target.files && ev.target.files.item(0);
     if (!file) return;
@@ -219,8 +220,7 @@ function renderMediaPreview() {
     const bar = document.getElementById('mediaPreviewBar');
     if (!bar) return;
     if (!pendingAttachment) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
-    bar.style.display = 'flex';
-    bar.innerHTML = '';
+    bar.style.display = 'flex'; bar.innerHTML = '';
     const sp = document.createElement('span'); sp.textContent = '📎 Прикреплено: ' + pendingAttachment.name;
     const btn = document.createElement('button'); btn.className = 'btn btn-danger'; btn.style.padding = '2px 7px'; btn.textContent = '✕';
     btn.onclick = () => { pendingAttachment = null; renderMediaPreview(); };
@@ -238,10 +238,8 @@ function deleteMessage(msgIndex) {
         from: 'system',
         text: '🗑 Тренер удалил ' + who + ' («' + snippet + '») — собеседники в чате это заметили!'
     });
-    saveState();
-    renderAll();
+    saveState(); renderAll();
 }
-
 async function sendChatMessage() {
     const inp = document.getElementById('chatInputText');
     const text = inp.value.trim();
@@ -387,7 +385,7 @@ function openCreateGroupModal() {
         const h = document.createElement('h3'); h.textContent = '👥 Создать групповой чат';
         const inName = document.createElement('input'); inName.placeholder = 'Название группы (напр. Состав на Major 2027)';
         const inMem = document.createElement('textarea'); inMem.rows = 3; inMem.style.marginTop = '8px';
-        inMem.placeholder = 'Участники через запятую (напр. youka (AWP), СЕО ConRiX, donk, OverDrive)';
+        inMem.placeholder = 'Участники через запятую (напр. youka (AWP), СЕО ConRiX, donk)';
         const inDesc = document.createElement('input'); inDesc.style.marginTop = '8px'; inDesc.placeholder = 'Тема / характер группы';
         const b = document.createElement('button'); b.className = 'btn btn-primary'; b.style.marginTop = '10px'; b.textContent = 'Создать группу';
         b.onclick = () => {
@@ -402,7 +400,9 @@ function openCreateGroupModal() {
                 loyalty: 70, ego: 65, tilt: 15, memories: new Array('Группа создана ' + formatWorldTime(state.worldTime)),
                 unread: 0, messages: new Array({ from: 'system', text: 'Группа создана. Нажмите «💬 Группа», чтобы участники начали общаться.' })
             };
-            state.chats.unshift(g); selectChat(g.id); closeModal();
+            state.chats.unshift(g);
+            selectChat(g.id);
+            closeModal();
         };
         box.append(h, inName, inMem, inDesc, b);
     });
@@ -423,9 +423,11 @@ function openDirectoryModal() {
                     ex = Object.assign({ id: 'chat_' + Date.now(), memories: new Array(), unread: 0, messages: new Array({ from: 'system', text: 'Чат с ' + c.name }) }, c);
                     state.chats.unshift(ex);
                 }
-                selectChat(ex.id); closeModal();
+                selectChat(ex.id);
+                closeModal();
             };
-            r.append(sp, btn); list.appendChild(r);
+            r.append(sp, btn);
+            list.appendChild(r);
         });
         const inN = document.createElement('input'); inN.placeholder = 'Или свой контакт: Имя / Ник';
         const inR = document.createElement('input'); inR.placeholder = 'Клуб и роль (напр. NAVI • B1ad3)'; inR.style.marginTop = '6px';
@@ -434,31 +436,113 @@ function openDirectoryModal() {
         b.onclick = () => {
             if (!inN.value.trim()) return;
             const nc = { id: 'chat_' + Date.now(), name: inN.value.trim(), club: 'CS2', country: 'EU', category: 'external', roleLabel: inR.value.trim() || 'CS2', description: inR.value.trim(), salary: 0, marketValue: 0, traits: inT.value.trim() || 'Профи CS2', loyalty: 50, ego: 65, tilt: 15, memories: new Array(), unread: 0, messages: new Array() };
-            state.chats.unshift(nc); selectChat(nc.id); closeModal();
+            state.chats.unshift(nc);
+            selectChat(nc.id);
+            closeModal();
         };
         box.append(h, list, inN, inR, inT, b);
     });
 }
-
 function openSettingsModal() {
     openModal(box => {
-        const h = document.createElement('h3'); h.textContent = '⚙ Сохранение (ПК ↔ Телефон) и настройки';
-        const btnDl = document.createElement('button'); btnDl.className = 'btn btn-gold'; btnDl.textContent = '⬇ Скачать сейв (.json)';
+        const h = document.createElement('h3'); h.textContent = '⚙ Редактор сохранения, деталей клуба и API';
+        const grid = document.createElement('div'); grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;';
+        const inClub = document.createElement('input'); inClub.value = state.club.name; inClub.placeholder = 'Название клуба';
+        const inCountry = document.createElement('input'); inCountry.value = state.club.country; inCountry.maxLength = 2; inCountry.placeholder = 'Страна ISO (RU)';
+        const inBudget = document.createElement('input'); inBudget.type = 'number'; inBudget.value = state.club.budget; inBudget.placeholder = 'Бюджет клуба ($)';
+        const inWallet = document.createElement('input'); inWallet.type = 'number'; inWallet.value = state.coach.wallet; inWallet.placeholder = 'Кошелек тренера ($)';
+        const inCoach = document.createElement('input'); inCoach.value = state.coach.nick; inCoach.placeholder = 'Ник тренера';
+        const inKey = document.createElement('input'); inKey.value = state.club.geminiApiKey || ''; inKey.placeholder = 'Gemini API Key';
+        grid.append(inClub, inCountry, inBudget, inWallet, inCoach, inKey);
+
+        const inJson = document.createElement('textarea'); inJson.rows = 8; inJson.style.cssText = 'font-family:monospace;font-size:11px;margin-top:8px;';
+        inJson.value = JSON.stringify(state, null, 2);
+
+        const btnQuick = document.createElement('button'); btnQuick.className = 'btn btn-primary'; btnQuick.textContent = '✓ Применить детали клуба и тренера';
+        btnQuick.onclick = () => {
+            state.club.name = inClub.value.trim() || state.club.name;
+            state.club.tag = state.club.name.replace(/[^A-Za-zА-Яа-я0-9]/g, '').slice(0, 3).toUpperCase() || 'CRX';
+            state.club.country = (inCountry.value.trim() || 'RU').toUpperCase();
+            state.club.budget = Number(inBudget.value) || 0;
+            state.coach.wallet = Number(inWallet.value) || 0;
+            state.coach.nick = inCoach.value.trim() || state.coach.nick;
+            state.club.geminiApiKey = inKey.value.trim();
+            sessionStorage.removeItem('cs2_gemini_models');
+            saveState();
+            renderAll();
+            inJson.value = JSON.stringify(state, null, 2);
+            alert('Детали обновлены!');
+        };
+
+        const rowActions = document.createElement('div'); rowActions.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;';
+        const btnApplyJson = document.createElement('button'); btnApplyJson.className = 'btn btn-gold'; btnApplyJson.textContent = '💾 Сохранить из JSON';
+        btnApplyJson.onclick = () => {
+            try {
+                const parsed = JSON.parse(inJson.value.trim());
+                if (!parsed.club || !Array.isArray(parsed.chats)) throw new Error('Неверная структура');
+                state = parsed;
+                saveState();
+                closeModal();
+                renderAll();
+                alert('Сохранение применено!');
+            } catch (e) { alert('Ошибка в JSON: ' + e.message); }
+        };
+        const btnCp = document.createElement('button'); btnCp.className = 'btn btn-cyan'; btnCp.textContent = '📋 Копировать';
+        btnCp.onclick = () => { navigator.clipboard.writeText(JSON.stringify(state)); alert('Скопировано!'); };
+        const btnDl = document.createElement('button'); btnDl.className = 'btn btn-dark'; btnDl.textContent = '⬇ .json';
         btnDl.onclick = () => {
-            const blob = new Blob(new Array(JSON.stringify(state)), { type: 'application/json' });
+            const blob = new Blob(new Array(JSON.stringify(state, null, 2)), { type: 'application/json' });
             const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'cs2_save_' + state.club.tag + '.json'; a.click();
         };
-        const btnCp = document.createElement('button'); btnCp.className = 'btn btn-cyan'; btnCp.style.marginLeft = '6px'; btnCp.textContent = '📋 Копировать код сейва';
-        btnCp.onclick = () => { navigator.clipboard.writeText(JSON.stringify(state)); alert('Код сохранения скопирован! Отправьте его себе в Telegram.'); };
-        const inJson = document.createElement('textarea'); inJson.rows = 2; inJson.style.marginTop = '8px'; inJson.placeholder = 'Вставьте сюда код сейва с другого устройства...';
-        const btnLoadText = document.createElement('button'); btnLoadText.className = 'btn btn-primary'; btnLoadText.style.marginTop = '6px'; btnLoadText.textContent = '⬆ Загрузить из текста';
-        btnLoadText.onclick = () => { try { state = JSON.parse(inJson.value.trim()); saveState(); closeModal(); renderAll(); alert('Сейв загружен!'); } catch (_) { alert('Ошибка формата JSON'); } };
+        const btnReset = document.createElement('button'); btnReset.className = 'btn btn-danger'; btnReset.textContent = '🗑 Сброс';
+        btnReset.onclick = () => { if (confirm('Сбросить весь мир?')) { localStorage.removeItem(STORAGE_KEY); location.reload(); } };
         const inFile = document.createElement('input'); inFile.type = 'file'; inFile.accept = '.json'; inFile.style.marginTop = '8px';
         inFile.onchange = async ev => { const f = ev.target.files && ev.target.files.item(0); if (f) { state = JSON.parse(await f.text()); saveState(); closeModal(); renderAll(); } };
-        const inKey = document.createElement('input'); inKey.value = state.club.geminiApiKey || ''; inKey.placeholder = 'Gemini API Key (необязательно)'; inKey.style.marginTop = '10px';
-        const btnSave = document.createElement('button'); btnSave.className = 'btn btn-dark'; btnSave.style.marginTop = '8px'; btnSave.textContent = 'Сохранить API ключ';
-        btnSave.onclick = () => { state.club.geminiApiKey = inKey.value.trim(); sessionStorage.removeItem('cs2_gemini_models'); saveState(); closeModal(); };
-        box.append(h, btnDl, btnCp, inJson, btnLoadText, inFile, inKey, btnSave);
+
+        rowActions.append(btnApplyJson, btnCp, btnDl, btnReset);
+        box.append(h, grid, btnQuick, inJson, rowActions, inFile);
+    });
+}
+
+function openContactDetailsEditor(chatId) {
+    const c = state.chats.find(x => x.id === chatId);
+    if (!c) return;
+    openModal(box => {
+        const h = document.createElement('h3'); h.textContent = '✏️ Редактор деталей: ' + c.name;
+        const inRole = document.createElement('input'); inRole.value = c.roleLabel || ''; inRole.placeholder = 'Роль / Должность';
+        const inDesc = document.createElement('input'); inDesc.value = c.description || ''; inDesc.placeholder = 'Описание'; inDesc.style.marginTop = '6px';
+        const inTraits = document.createElement('textarea'); inTraits.rows = 2; inTraits.value = c.traits || ''; inTraits.placeholder = 'Характер'; inTraits.style.marginTop = '6px';
+
+        const metrics = document.createElement('div'); metrics.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px;';
+        const inLoy = document.createElement('input'); inLoy.type = 'number'; inLoy.value = c.loyalty ?? 50; inLoy.title = 'Лояльность';
+        const inEgo = document.createElement('input'); inEgo.type = 'number'; inEgo.value = c.ego ?? 65; inEgo.title = 'Эго';
+        const inTilt = document.createElement('input'); inTilt.type = 'number'; inTilt.value = c.tilt ?? 15; inTilt.title = 'Тильт';
+        metrics.append(inLoy, inEgo, inTilt);
+
+        const finGrid = document.createElement('div'); finGrid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px;';
+        const inVal = document.createElement('input'); inVal.type = 'number'; inVal.value = c.marketValue || 0; inVal.placeholder = 'Цена ($)';
+        const inSal = document.createElement('input'); inSal.type = 'number'; inSal.value = c.salary || 0; inSal.placeholder = 'Зарплата ($)';
+        finGrid.append(inVal, inSal);
+
+        const inMem = document.createElement('textarea'); inMem.rows = 4; inMem.style.marginTop = '6px'; inMem.placeholder = 'Память ИИ (каждый факт с новой строки)';
+        inMem.value = (c.memories || new Array()).join('\n');
+
+        const btnSave = document.createElement('button'); btnSave.className = 'btn btn-primary'; btnSave.style.marginTop = '10px'; btnSave.textContent = 'Сохранить детали';
+        btnSave.onclick = () => {
+            c.roleLabel = inRole.value.trim() || c.roleLabel;
+            c.description = inDesc.value.trim();
+            c.traits = inTraits.value.trim();
+            c.loyalty = Math.max(0, Math.min(100, Number(inLoy.value) || 0));
+            c.ego = Math.max(0, Math.min(100, Number(inEgo.value) || 0));
+            c.tilt = Math.max(0, Math.min(100, Number(inTilt.value) || 0));
+            c.marketValue = Number(inVal.value) || 0;
+            c.salary = Number(inSal.value) || 0;
+            c.memories = inMem.value.split('\n').map(x => x.trim()).filter(Boolean);
+            saveState();
+            closeModal();
+            renderAll();
+        };
+        box.append(h, inRole, inDesc, inTraits, metrics, finGrid, inMem, btnSave);
     });
 }
 function setChatFilter(f, btn) {
@@ -522,14 +606,12 @@ function renderMessenger() {
         const div = document.createElement('div');
         div.className = 'chat-item' + (c.id === state.activeChatId ? ' active' : '');
         div.onclick = () => selectChat(c.id);
-
         const top = document.createElement('div');
         top.className = 'chat-item-top';
         const nm = document.createElement('span');
         nm.className = 'chat-item-name';
         nm.textContent = (c.isGroup ? '👥 ' : codeToFlagEmoji(c.country) + ' ') + c.name + (c.unread ? ' (' + c.unread + ')' : '');
         top.append(nm);
-
         const pr = document.createElement('div');
         pr.className = 'chat-item-preview';
         pr.textContent = last ? ((last.sender ? last.sender + ': ' : '') + (last.text || '📎 Вложение')) : 'Пусто';
@@ -540,7 +622,6 @@ function renderMessenger() {
     const active = state.chats.find(c => c.id === state.activeChatId) || filtered.at(0);
     const msgsEl = document.getElementById('chatMessagesContainer');
     msgsEl.innerHTML = '';
-
     const btnGroup = document.getElementById('btnGroupAutoChat');
     if (btnGroup) btnGroup.style.display = (active && active.isGroup) ? 'inline-block' : 'none';
 
@@ -552,18 +633,15 @@ function renderMessenger() {
         (active.messages || new Array()).forEach((m, idx) => {
             const b = document.createElement('div');
             b.className = m.from === 'system' ? 'msg-system-event' : ('msg-bubble ' + (m.from === 'out' ? 'msg-out' : 'msg-in'));
-
             if (m.from !== 'system' && m.sender) {
                 const sLbl = document.createElement('span');
                 sLbl.className = 'msg-sender-label';
                 sLbl.textContent = m.sender;
                 b.appendChild(sLbl);
             }
-
             const txtSpan = document.createElement('span');
             txtSpan.textContent = m.from === 'system' ? m.text : (m.text + (m.time ? ' [' + m.time.slice(11) + ']' : ''));
             b.appendChild(txtSpan);
-
             if (m.media) {
                 if (m.media.isImage && m.media.dataUrl) {
                     const img = document.createElement('img');
@@ -577,11 +655,9 @@ function renderMessenger() {
                     b.appendChild(fDiv);
                 }
             }
-
             const del = document.createElement('button');
             del.className = 'msg-del-btn';
             del.textContent = '✕';
-            del.title = 'Удалить сообщение';
             del.onclick = ev => { ev.stopPropagation(); deleteMessage(idx); };
             b.appendChild(del);
             msgsEl.appendChild(b);
@@ -592,8 +668,15 @@ function renderMessenger() {
         pBox.innerHTML = '';
         const infoLines = active.isGroup
             ? new Array('Участники: ' + (active.members || new Array()).join(', '), 'Атмосфера: ' + active.traits)
-            : new Array('Характер: ' + active.traits, '🤝 Лояльность: ' + active.loyalty + '/100 | 🔥 Тильт: ' + active.tilt + '/100', active.marketValue ? '💎 Цена: $' + active.marketValue.toLocaleString() : '');
+            : new Array('Характер: ' + active.traits, '🤝 Лояльность: ' + active.loyalty + '/100 | 👑 Эго: ' + active.ego + '/100 | 🔥 Тильт: ' + active.tilt + '/100', active.marketValue ? '💎 Цена: $' + active.marketValue.toLocaleString() : '', active.salary ? '💵 ЗП: $' + active.salary.toLocaleString() + '/мес' : '');
         infoLines.filter(Boolean).forEach(t => { const d = document.createElement('div'); d.textContent = t; pBox.appendChild(d); });
+
+        const editBtn = document.createElement('button');
+        editBtn.className = 'btn btn-cyan';
+        editBtn.style.cssText = 'width:100%;margin-top:8px;';
+        editBtn.textContent = '✏️ Править характер, память и детали';
+        editBtn.onclick = () => openContactDetailsEditor(active.id);
+        pBox.appendChild(editBtn);
 
         const mBox = document.getElementById('dossierMemoryList');
         mBox.innerHTML = '';
@@ -613,7 +696,6 @@ function renderAll() {
     document.getElementById('hudClubSub').textContent = codeToFlagEmoji(state.club.country) + ' Налог ' + Math.round(taxInfo.rate * 100) + '% • Бюджет: $' + state.club.budget.toLocaleString();
     document.getElementById('hudWorldTime').textContent = formatWorldTime(state.worldTime);
     document.getElementById('hudLastOnline').textContent = 'Онлайн: ' + formatWorldTime(state.lastOnlineTime);
-
     const mBox = document.getElementById('dossierMarketBox');
     mBox.innerHTML = '';
     new Array('Казна: $' + state.club.budget.toLocaleString(), 'Кошелек: $' + state.coach.wallet.toLocaleString()).forEach(t => {
